@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: supply-chain-optimizer
+    runtime: python
+    buildCommand: "pip install -r requirements.txt && cd frontend && npm install && npm run build && cd .."
+    startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: PORT
+        value: 10000
