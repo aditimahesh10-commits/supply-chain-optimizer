@@ -51,7 +51,8 @@ export const api = {
   getDataQuality: () => request('/data/quality'),
   cleanData: () => request('/data/clean', { method: 'POST' }),
   seedDemo: () => request('/data/seed-demo', { method: 'POST' }),
-  uploadDataset: (formData) => request('/data/upload', { method: 'POST', body: formData }),
+  uploadDataset: (formData, triggerRetrain = false) => 
+    request(`/data/upload?trigger_retrain=${triggerRetrain}`, { method: 'POST', body: formData }),
 
   // Products & Warehouses
   getProducts: () => request('/products'),
@@ -71,6 +72,8 @@ export const api = {
   getInventoryOptimization: () => request('/inventory/optimization'),
   optimizeInventory: (params) => 
     request(`/inventory/optimize?service_level=${params.serviceLevel}&ordering_cost=${params.orderingCost}&holding_rate=${params.holdingRate}`, { method: 'POST' }),
+  createInventoryOrder: (payload) => request('/inventory/create-order', { method: 'POST', body: payload }),
+  batchReorderHighRisk: () => request('/inventory/batch-reorder-high-risk', { method: 'POST' }),
 
   // Replenishment Planning
   getReplenishmentOrders: () => request('/replenishment'),
@@ -80,9 +83,13 @@ export const api = {
   // What-If Simulation
   runSimulation: (params) => request('/simulate', { method: 'POST', body: params }),
 
-  // Model Performance
+  // Model Performance & Pipeline
   getModelPerformance: () => request('/models/performance'),
   trainModel: (config) => request('/models/train', { method: 'POST', body: config }),
+  predictScenario: (scenario) => request('/models/predict', { method: 'POST', body: scenario }),
+  exportModel: () => request('/models/export'),
+  getPipelineStatus: () => request('/models/pipeline-status'),
+  syncPipeline: () => request('/models/sync-pipeline', { method: 'POST' }),
 
   // Reports
   getReports: (reportType = 'executive') => request(`/reports?report_type=${reportType}`),
@@ -90,8 +97,31 @@ export const api = {
   // Document & Data Analyzer
   uploadAndAnalyze: (formData) => request('/analyze/upload', { method: 'POST', body: formData }),
   getSampleCsvAnalysis: () => request('/analyze/sample-csv'),
+  getSamplePdfAnalysis: () => request('/analyze/sample-pdf'),
 
-  // Settings
+  // Storage Repository
+  getStorageFiles: () => request('/storage/files'),
+  deleteStorageFile: (fileId) => request(`/storage/files/${fileId}`, { method: 'DELETE' }),
+
+  // Settings & System
   getSettings: () => request('/settings'),
-  updateSettings: (settings) => request('/settings', { method: 'POST', body: settings })
+  updateSettings: (settings) => request('/settings', { method: 'POST', body: settings }),
+
+  // Integrations & API Keys
+  getIntegrations: () => request('/settings/integrations'),
+  saveIntegrations: (payload) => request('/settings/integrations', { method: 'POST', body: payload }),
+  testGeminiKey: (apiKey) => request('/settings/test-gemini', { method: 'POST', body: apiKey ? { api_key: apiKey } : {} }),
+  getMapsConfig: () => request('/config/maps'),
+
+  // Database Management
+  getDatabaseStatus: () => request('/database/status'),
+  getDatabaseBackupUrl: () => '/api/database/backup',
+
+  // Google Firebase & Cloud Firestore
+  getFirebaseStatus: () => request('/firebase/status'),
+  testFirebase: () => request('/firebase/test', { method: 'POST' }),
+  syncFirebase: (limit = 1000) => request('/firebase/sync', { method: 'POST', body: { limit } }),
+
+  // AI Supply Chain Copilot
+  askAiCopilot: (query, apiKey = null) => request('/ai/copilot', { method: 'POST', body: { query, api_key: apiKey } })
 };

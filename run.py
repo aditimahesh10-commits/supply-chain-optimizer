@@ -5,6 +5,12 @@ import webbrowser
 import time
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Auto-detect and switch to .venv interpreter if running outside it
+venv_python = os.path.join(BASE_DIR, ".venv", "Scripts", "python.exe")
+if os.path.exists(venv_python) and os.path.abspath(sys.executable).lower() != os.path.abspath(venv_python).lower():
+    sys.exit(subprocess.call([venv_python] + sys.argv))
+
 BACKEND_DIR = os.path.join(BASE_DIR, "backend")
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 FRONTEND_DIST = os.path.join(FRONTEND_DIR, "dist")

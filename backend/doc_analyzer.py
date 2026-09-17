@@ -6,6 +6,8 @@ from typing import Dict, Any, List, Optional
 import pandas as pd
 import numpy as np
 from pypdf import PdfReader
+import gemini_service
+import config
 
 def analyze_csv(file_bytes: bytes, filename: str) -> Dict[str, Any]:
     """
@@ -294,9 +296,24 @@ def analyze_pdf(file_bytes: bytes, filename: str) -> Dict[str, Any]:
 
     recommendations.append("Cross-reference extracted purchase orders against current replenishment records in the database.")
 
+    # 5. Optional Google Gemini GenAI Multimodal / Deep Text Augmentation
+    gemini_intel = None
+    powered_by = "Local Heuristic Engine (Configure GEMINI_API_KEY in Settings for GenAI)"
+    try:
+        gemini_intel = gemini_service.analyze_document_with_gemini(full_text, filename)
+        if gemini_intel:
+            powered_by = gemini_intel.get("powered_by", "Google Gemini AI")
+            if "strategic_recommendations" in gemini_intel and gemini_intel["strategic_recommendations"]:
+                recommendations = gemini_intel["strategic_recommendations"] + recommendations
+            if "summary" in gemini_intel and gemini_intel["summary"].get("executive_summary"):
+                key_findings.insert(0, f"AI Executive Summary: {gemini_intel['summary']['executive_summary']}")
+    except Exception as err:
+        print(f"Non-fatal Gemini analysis error: {err}")
+
     return {
         "file_type": "pdf",
         "filename": filename,
+        "powered_by": powered_by,
         "summary": {
             "total_pages": total_pages,
             "character_count": len(full_text),
@@ -318,5 +335,6 @@ def analyze_pdf(file_bytes: bytes, filename: str) -> Dict[str, Any]:
         "key_findings": key_findings,
         "recommendations": recommendations,
         "extracted_table_rows": table_rows[:30],
-        "pages_preview": pages_text
+        "pages_preview": pages_text,
+        "gemini_intelligence": gemini_intel
     }

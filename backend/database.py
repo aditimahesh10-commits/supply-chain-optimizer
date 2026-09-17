@@ -1,17 +1,136 @@
 import sqlite3
 import os
+import sys
 import json
+import time
 from datetime import datetime
+from typing import Dict, Any, Optional
+
+import config
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_DIR = os.path.join(BASE_DIR, "data")
 os.makedirs(DB_DIR, exist_ok=True)
-DB_PATH = os.path.join(DB_DIR, "supply_chain.db")
+DEFAULT_SQLITE_PATH = os.path.join(DB_DIR, "supply_chain.db")
+
+def resolve_db_path() -> str:
+    """Resolves the active database file path from config.DATABASE_URL."""
+    db_url = config.DATABASE_URL or ""
+    if db_url.startswith("sqlite:///"):
+        rel_path = db_url.replace("sqlite:///", "")
+        if os.path.isabs(rel_path):
+            return rel_path
+        return os.path.join(BASE_DIR, rel_path)
+    return DEFAULT_SQLITE_PATH
+
+DB_PATH = resolve_db_path()
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    """
+    Returns an active database connection.
+    Supports SQLite by default, and can be extended to external SQL engines via DATABASE_URL.
+    """
+    conn = sqlite3.connect(resolve_db_path(), timeout=30.0)
     conn.row_factory = sqlite3.Row
     return conn
+
+def get_app_setting(key: str, default: Optional[str] = None) -> Optional[str]:
+    """Retrieves an application configuration value from the app_settings table."""
+    try:
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+        row = cursor.fetchone()
+        conn.close()
+        return row[0] if row else default
+    except Exception:
+        return default
+
+def set_app_setting(key: str, value: str):
+    """Sets or updates an application configuration value in app_settings."""
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO app_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    """, (key, str(value)))
+    conn.commit()
+    conn.close()
+
+def check_db_health() -> Dict[str, Any]:
+    """
+    Performs comprehensive database health diagnosis, telemetry metrics,
+    latency benchmarking, and table record counts.
+    """
+    start_time = time.time()
+    db_file = resolve_db_path()
+    engine_name = "PostgreSQL" if config.is_postgres() else "SQLite"
+    
+    try:
+        conn = get_db()
+        cursor = conn.cursor()
+        
+        # Ping
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+        latency_ms = round((time.time() - start_time) * 1000, 2)
+
+        # Count tables
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        tables = [r[0] for r in cursor.fetchall()]
+        
+        # Row counts across primary entities
+        counts = {}
+        for t in ["sales", "inventory", "products", "warehouses", "forecasts", "inventory_recommendations", "replenishment_orders", "model_runs", "users"]:
+            if t in tables:
+                try:
+                    cursor.execute(f"SELECT COUNT(*) FROM {t}")
+                    counts[t] = cursor.fetchone()[0]
+                except Exception:
+                    counts[t] = 0
+            else:
+                counts[t] = 0
+
+        conn.close()
+
+        # Disk size
+        size_bytes = os.path.getsize(db_file) if os.path.exists(db_file) else 0
+        size_mb = round(size_bytes / (1024 * 1024), 2)
+
+        return {
+            "status": "healthy",
+            "connected": True,
+            "engine": engine_name,
+            "dialect": "sqlite" if not config.is_postgres() else "postgresql",
+            "database_target": os.path.basename(db_file) if not config.is_postgres() else config.DATABASE_URL.split("@")[-1],
+            "database_path": db_file,
+            "latency_ms": latency_ms,
+            "size_bytes": size_bytes,
+            "size_formatted": f"{size_mb} MB" if size_mb >= 1.0 else f"{round(size_bytes / 1024, 1)} KB",
+            "total_tables": len(tables),
+            "table_names": tables,
+            "record_counts": counts,
+            "total_records": sum(counts.values()),
+            "last_checked": datetime.now().isoformat()
+        }
+    except Exception as e:
+        return {
+            "status": "unhealthy",
+            "connected": False,
+            "engine": engine_name,
+            "error": str(e),
+            "latency_ms": round((time.time() - start_time) * 1000, 2),
+            "last_checked": datetime.now().isoformat()
+        }
+
+def export_database_dump() -> str:
+    """Generates an SQL dump string of all database schema and data for backup or migration."""
+    conn = get_db()
+    dump_lines = []
+    for line in conn.iterdump():
+        dump_lines.append(line)
+    conn.close()
+    return "\n".join(dump_lines)
 
 def init_db():
     conn = get_db()
@@ -51,7 +170,9 @@ def init_db():
         location TEXT NOT NULL,
         echelon_level TEXT NOT NULL,
         capacity INTEGER NOT NULL,
-        lead_time INTEGER NOT NULL
+        lead_time INTEGER NOT NULL,
+        latitude REAL,
+        longitude REAL
     )
     """)
 
@@ -220,4 +341,6 @@ def init_db():
 
 if __name__ == "__main__":
     init_db()
-    print("Database initialized successfully at:", DB_PATH)
+    health = check_db_health()
+    print("Database Initialized:")
+    print(json.dumps(health, indent=2))

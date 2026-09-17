@@ -101,14 +101,27 @@ def calculate_inventory_metrics(service_level: float = 0.95, ordering_cost: floa
             wid = w['warehouse_id']
             lead_time = int(w['lead_time'])
             capacity = int(w['capacity'])
+            echelon = w['echelon_level']
 
             # Match current inventory
             curr_match = latest_inv_df[(latest_inv_df['product_id'] == pid) & (latest_inv_df['warehouse_id'] == wid)]
-            current_inv = float(curr_match['current_inventory'].iloc[0]) if not curr_match.empty else 0.0
+            if not curr_match.empty:
+                current_inv = float(curr_match['current_inventory'].iloc[0])
+            elif echelon == 'Supplier':
+                current_inv = float(round(annual_demand_est * 0.45, 0))
+            elif echelon == 'Manufacturer':
+                current_inv = float(round(annual_demand_est * 0.30, 0))
+            else:
+                current_inv = 0.0
 
             # Match forecast
             f_match = forecast_df[(forecast_df['product_id'] == pid) & (forecast_df['warehouse_id'] == wid)]
-            daily_forecast = float(f_match['daily_forecast'].iloc[0]) if not f_match.empty else 15.0
+            if not f_match.empty:
+                daily_forecast = float(f_match['daily_forecast'].iloc[0])
+            elif echelon in ['Supplier', 'Manufacturer']:
+                daily_forecast = float(round(annual_demand_est / 365.0, 1))
+            else:
+                daily_forecast = 15.0
 
             # Demand standard deviation
             demand_std = float(std_map.get((pid, wid), 4.0))
@@ -246,7 +259,8 @@ def get_multi_echelon_network_state():
         COALESCE(SUM(r.current_inventory), 0) as total_inventory,
         COALESCE(SUM(r.predicted_demand), 0) as total_demand,
         COALESCE(SUM(CASE WHEN r.stockout_risk = 'High' THEN 1 ELSE 0 END), 0) as high_risk_count,
-        COALESCE(SUM(CASE WHEN r.stockout_risk = 'Medium' THEN 1 ELSE 0 END), 0) as med_risk_count
+        COALESCE(SUM(CASE WHEN r.stockout_risk = 'Medium' THEN 1 ELSE 0 END), 0) as med_risk_count,
+        w.latitude, w.longitude
     FROM warehouses w
     LEFT JOIN inventory_recommendations r ON w.warehouse_id = r.warehouse_id
     GROUP BY w.warehouse_id
@@ -263,12 +277,16 @@ def get_multi_echelon_network_state():
     wh_rows = cursor.fetchall()
 
     nodes = []
+    node_coords = {}
     for r in wh_rows:
         inv = round(float(r[6]), 0)
         dem = round(float(r[7]), 0)
         cap = int(r[4])
         high_risk = int(r[8])
         med_risk = int(r[9])
+        lat = float(r[10]) if len(r) > 10 and r[10] is not None else 39.8283
+        lng = float(r[11]) if len(r) > 11 and r[11] is not None else -98.5795
+        node_coords[r[0]] = {"lat": lat, "lng": lng}
 
         # Health color calculation
         if high_risk > 2 or inv < (dem * 3):
@@ -293,7 +311,9 @@ def get_multi_echelon_network_state():
             "utilization_pct": round((inv / max(1, cap)) * 100, 1),
             "health": health,
             "status_color": status_color,
-            "high_risk_products": high_risk
+            "high_risk_products": high_risk,
+            "latitude": lat,
+            "longitude": lng
         })
 
     # Network edges
@@ -308,7 +328,9 @@ def get_multi_echelon_network_state():
         "level": r[2],
         "lead_time": r[3],
         "cost": r[4],
-        "capacity": r[5]
+        "capacity": r[5],
+        "source_coords": node_coords.get(r[0], {"lat": 39.8, "lng": -98.5}),
+        "target_coords": node_coords.get(r[1], {"lat": 39.8, "lng": -98.5})
     } for r in edge_rows]
 
     conn.close()
@@ -406,6 +428,57 @@ def execute_multi_echelon_replenishment():
     conn.commit()
     conn.close()
     return created_orders
+
+def create_manual_replenishment_order(product_id: str, warehouse_id: str, order_quantity: float):
+    """
+    Creates an approved replenishment order directly from inventory recommendation row.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT product_name FROM products WHERE product_id = ?", (product_id,))
+    p_row = cursor.fetchone()
+    pname = p_row[0] if p_row else product_id
+
+    cursor.execute("SELECT warehouse_name FROM warehouses WHERE warehouse_id = ?", (warehouse_id,))
+    w_row = cursor.fetchone()
+    wname = w_row[0] if w_row else warehouse_id
+
+    # Determine supplier
+    if "RET-NY" in warehouse_id:
+        supplier_node = "RW-EAST"
+    elif "RET-LA" in warehouse_id:
+        supplier_node = "RW-WEST"
+    elif "RW" in warehouse_id:
+        supplier_node = "CW-01"
+    elif "CW" in warehouse_id:
+        supplier_node = "MFR-CENTRAL"
+    else:
+        supplier_node = "SUP-GLOBAL"
+
+    order_num = f"ORD-REC-{int(datetime.now().timestamp()) % 100000}"
+    order_date = datetime.now().strftime("%Y-%m-%d")
+    expected_delivery = (datetime.now() + timedelta(days=5)).strftime("%Y-%m-%d")
+    trace = [
+        f"1. Fast-track replenishment PO created from Inventory Optimization: {int(order_quantity)} units for {wname} ({warehouse_id}).",
+        f"2. Fulfilling facility {supplier_node} confirmed routing and stock reservation."
+    ]
+
+    cursor.execute("""
+    INSERT INTO replenishment_orders (order_number, product_id, source_node, destination_node, order_quantity, status, order_date, expected_delivery_date, cascade_trace)
+    VALUES (?, ?, ?, ?, ?, 'Approved', ?, ?, ?)
+    """, (order_num, product_id, supplier_node, warehouse_id, order_quantity, order_date, expected_delivery, json.dumps(trace)))
+
+    conn.commit()
+    conn.close()
+    return {
+        "order_number": order_num,
+        "product_id": product_id,
+        "product_name": pname,
+        "warehouse_id": warehouse_id,
+        "warehouse_name": wname,
+        "order_quantity": order_quantity,
+        "status": "Approved"
+    }
 
 def simulate_what_if(params: dict):
     """

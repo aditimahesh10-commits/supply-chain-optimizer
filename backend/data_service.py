@@ -22,13 +22,13 @@ SAMPLE_PRODUCTS = [
 ]
 
 SAMPLE_WAREHOUSES = [
-    {"warehouse_id": "SUP-GLOBAL", "warehouse_name": "Global Component Supplier Hub", "location": "Shanghai / Incheon Hub", "echelon_level": "Supplier", "capacity": 500000, "lead_time": 25},
-    {"warehouse_id": "MFR-CENTRAL", "warehouse_name": "Apex Central Manufacturing & Assembly", "location": "Austin, TX", "echelon_level": "Manufacturer", "capacity": 250000, "lead_time": 15},
-    {"warehouse_id": "CW-01", "warehouse_name": "North American Central Distribution Hub", "location": "Chicago, IL", "echelon_level": "Central Warehouse", "capacity": 150000, "lead_time": 10},
-    {"warehouse_id": "RW-EAST", "warehouse_name": "East Coast Regional Fulfillment Depot", "location": "Newark, NJ", "echelon_level": "Regional Warehouse", "capacity": 50000, "lead_time": 5},
-    {"warehouse_id": "RW-WEST", "warehouse_name": "West Coast Regional Fulfillment Depot", "location": "Reno, NV", "echelon_level": "Regional Warehouse", "capacity": 50000, "lead_time": 5},
-    {"warehouse_id": "RET-NY01", "warehouse_name": "Manhattan Flagship Store #01", "location": "New York, NY", "echelon_level": "Retail Store", "capacity": 10000, "lead_time": 2},
-    {"warehouse_id": "RET-LA01", "warehouse_name": "Los Angeles Flagship Store #02", "location": "Los Angeles, CA", "echelon_level": "Retail Store", "capacity": 10000, "lead_time": 2},
+    {"warehouse_id": "SUP-GLOBAL", "warehouse_name": "Global Component Supplier Hub", "location": "Shanghai / Incheon Hub", "echelon_level": "Supplier", "capacity": 500000, "lead_time": 25, "latitude": 31.2304, "longitude": 121.4737},
+    {"warehouse_id": "MFR-CENTRAL", "warehouse_name": "Apex Central Manufacturing & Assembly", "location": "Austin, TX", "echelon_level": "Manufacturer", "capacity": 250000, "lead_time": 15, "latitude": 30.2672, "longitude": -97.7431},
+    {"warehouse_id": "CW-01", "warehouse_name": "North American Central Distribution Hub", "location": "Chicago, IL", "echelon_level": "Central Warehouse", "capacity": 150000, "lead_time": 10, "latitude": 41.8781, "longitude": -87.6298},
+    {"warehouse_id": "RW-EAST", "warehouse_name": "East Coast Regional Fulfillment Depot", "location": "Newark, NJ", "echelon_level": "Regional Warehouse", "capacity": 50000, "lead_time": 5, "latitude": 40.7357, "longitude": -74.1724},
+    {"warehouse_id": "RW-WEST", "warehouse_name": "West Coast Regional Fulfillment Depot", "location": "Reno, NV", "echelon_level": "Regional Warehouse", "capacity": 50000, "lead_time": 5, "latitude": 39.5296, "longitude": -119.8138},
+    {"warehouse_id": "RET-NY01", "warehouse_name": "Manhattan Flagship Store #01", "location": "New York, NY", "echelon_level": "Retail Store", "capacity": 10000, "lead_time": 2, "latitude": 40.7580, "longitude": -73.9855},
+    {"warehouse_id": "RET-LA01", "warehouse_name": "Los Angeles Flagship Store #02", "location": "Los Angeles, CA", "echelon_level": "Retail Store", "capacity": 10000, "lead_time": 2, "latitude": 34.0522, "longitude": -118.2437},
 ]
 
 NETWORK_LINKS = [
@@ -64,9 +64,9 @@ def generate_demo_dataset():
     # Insert Warehouses
     for w in SAMPLE_WAREHOUSES:
         cursor.execute("""
-        INSERT INTO warehouses (warehouse_id, warehouse_name, location, echelon_level, capacity, lead_time)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """, (w["warehouse_id"], w["warehouse_name"], w["location"], w["echelon_level"], w["capacity"], w["lead_time"]))
+        INSERT INTO warehouses (warehouse_id, warehouse_name, location, echelon_level, capacity, lead_time, latitude, longitude)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (w["warehouse_id"], w["warehouse_name"], w["location"], w["echelon_level"], w["capacity"], w["lead_time"], w.get("latitude"), w.get("longitude")))
 
     # Insert Network Links
     for link in NETWORK_LINKS:

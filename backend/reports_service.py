@@ -14,20 +14,20 @@ def generate_full_report_data(report_type: str = "executive"):
     recs = inv_data['recommendations']
     abc = inv_data['abc_analysis']
 
-    total_products = len(set(r['product_id'] for r in recs))
-    total_warehouses = len(set(r['warehouse_id'] for r in recs))
-    total_inv = sum(r['current_inventory'] for r in recs)
-    total_demand = sum(r['predicted_demand'] for r in recs)
-    total_ss = sum(r['safety_stock'] for r in recs)
-    high_risk_count = sum(1 for r in recs if r['stockout_risk'] == 'High')
-    excess_items = [r for r in recs if r['excess_inventory'] > 0]
-    total_excess_val = sum(r['excess_value'] for r in recs)
-    total_rec_orders = sum(r['recommended_order_quantity'] for r in recs)
+    total_products = len(set(r.get('product_id', '') for r in recs))
+    total_warehouses = len(set(r.get('warehouse_id', '') for r in recs))
+    total_inv = sum(r.get('current_inventory', 0.0) for r in recs)
+    total_demand = sum(r.get('predicted_demand', 0.0) for r in recs)
+    total_ss = sum(r.get('safety_stock', 0.0) for r in recs)
+    high_risk_count = sum(1 for r in recs if r.get('stockout_risk') == 'High')
+    excess_items = [r for r in recs if r.get('excess_inventory', 0.0) > 0]
+    total_excess_val = sum(r.get('excess_value', 0.0) for r in recs)
+    total_rec_orders = sum(r.get('recommended_order_quantity', 0.0) for r in recs)
     
-    total_holding = sum(r['holding_cost'] for r in recs)
-    total_ordering = sum(r['ordering_cost'] for r in recs)
-    total_stockout = sum(r['stockout_cost'] for r in recs)
-    total_cost = sum(r['total_cost'] for r in recs)
+    total_holding = sum(r.get('holding_cost', 0.0) for r in recs)
+    total_ordering = sum(r.get('ordering_cost', 0.0) for r in recs)
+    total_stockout = sum(r.get('stockout_cost', 0.0) for r in recs)
+    total_cost = sum(r.get('total_cost', 0.0) for r in recs)
 
     # Model metrics
     model_df = pd.read_sql_query("SELECT * FROM model_runs ORDER BY id DESC LIMIT 1", conn)

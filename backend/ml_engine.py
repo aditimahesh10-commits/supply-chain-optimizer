@@ -90,7 +90,7 @@ def safe_mape(y_true, y_pred):
     denom = np.maximum(y_true, 1.0)
     return float(np.mean(np.abs((y_true - y_pred) / denom)) * 100.0)
 
-def train_forecasting_models(config=None):
+def train_forecasting_models(config=None, trigger_downstream=True):
     if config is None:
         config = {
             "n_estimators": 150,
@@ -247,13 +247,24 @@ def train_forecasting_models(config=None):
     # Automatically generate future forecasts up to 90 days after training!
     generate_all_forecasts(horizon_days=90, model=model, metadata=metadata, feature_cols=feature_cols)
 
+    downstream_synced = False
+    if trigger_downstream:
+        try:
+            import inventory_engine
+            inventory_engine.calculate_inventory_metrics()
+            inventory_engine.execute_multi_echelon_replenishment()
+            downstream_synced = True
+        except Exception as e:
+            print("Warning: Downstream inventory sync failed:", e)
+
     return {
         "status": "success",
         "model_version": model_version,
         "metrics": {"mae": round(mae_xgb, 2), "rmse": round(rmse_xgb, 2), "mape": round(mape_xgb, 2), "r2": round(r2_xgb, 4)},
         "comparison": comparison_table,
         "feature_importance": fi_list[:15],
-        "split_info": split_info
+        "split_info": split_info,
+        "downstream_synced": downstream_synced
     }
 
 def generate_all_forecasts(horizon_days=90, model=None, metadata=None, feature_cols=None):
@@ -483,4 +494,147 @@ def get_model_explainability(product_id="P101", warehouse_id="RW-EAST"):
         "warehouse_id": warehouse_id,
         "total_predicted": round(base_demand + base_demand * 0.15 + day_pattern + promo_impact + seasonality + lead_time_factor, 1),
         "factors": factors
+    }
+
+def predict_single_scenario(scenario: dict) -> dict:
+    """
+    Live real-time inference on arbitrary scenario parameters without writing to DB.
+    """
+    if not os.path.exists(MODEL_FILE):
+        train_forecasting_models()
+
+    model = xgb.XGBRegressor()
+    model.load_model(MODEL_FILE)
+
+    metadata = {}
+    if os.path.exists(METADATA_FILE):
+        with open(METADATA_FILE, "r", encoding="utf-8") as f:
+            metadata = json.load(f)
+
+    feature_cols = metadata.get("feature_cols", [])
+    rmse = metadata.get("rmse", 6.0)
+
+    pid = scenario.get("product_id", "P101")
+    wid = scenario.get("warehouse_id", "RW-EAST")
+    promo = int(scenario.get("promotion", 0))
+    holiday = int(scenario.get("holiday", 0))
+    horizon_day = int(scenario.get("horizon_day", 1))
+
+    # Fetch product & warehouse details
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT category, unit_cost, selling_price FROM products WHERE product_id = ?", (pid,))
+    p_row = cursor.fetchone()
+    category = p_row[0] if p_row else "Electronics"
+    unit_cost = float(p_row[1]) if p_row else 50.0
+    default_price = float(p_row[2]) if p_row else 100.0
+
+    cursor.execute("SELECT lead_time FROM warehouses WHERE warehouse_id = ?", (wid,))
+    w_row = cursor.fetchone()
+    lead_time = int(w_row[0]) if w_row else 5
+
+    # Get recent sales history
+    cursor.execute("SELECT sales_quantity FROM sales WHERE product_id = ? AND warehouse_id = ? ORDER BY date DESC LIMIT 28", (pid, wid))
+    s_rows = cursor.fetchall()
+    conn.close()
+
+    if s_rows:
+        recent_sales = [float(r[0]) for r in s_rows]
+        recent_sales.reverse()
+    else:
+        recent_sales = [25.0] * 28
+
+    if len(recent_sales) < 28:
+        recent_sales = ([recent_sales[0]] * (28 - len(recent_sales))) + recent_sales
+
+    price = float(scenario.get("price", default_price))
+    inventory = float(scenario.get("inventory", 200.0))
+
+    sim_date = datetime.now() + timedelta(days=horizon_day)
+    dow = sim_date.weekday()
+    weekend = 1 if dow in [5, 6] else 0
+
+    feat_dict = {
+        "lag_1": recent_sales[-1],
+        "lag_2": recent_sales[-2],
+        "lag_3": recent_sales[-3],
+        "lag_7": recent_sales[-7],
+        "lag_14": recent_sales[-14],
+        "lag_28": recent_sales[-28],
+        "rolling_mean_7": float(np.mean(recent_sales[-7:])),
+        "rolling_mean_14": float(np.mean(recent_sales[-14:])),
+        "rolling_mean_28": float(np.mean(recent_sales[-28:])),
+        "rolling_std_7": float(np.std(recent_sales[-7:])),
+        "rolling_std_14": float(np.std(recent_sales[-14:])),
+        "rolling_std_28": float(np.std(recent_sales[-28:])),
+        "day_of_week": dow,
+        "day_of_month": sim_date.day,
+        "week_of_year": sim_date.isocalendar()[1],
+        "month": sim_date.month,
+        "quarter": (sim_date.month - 1) // 3 + 1,
+        "year": sim_date.year,
+        "weekend": weekend,
+        "price": price,
+        "promotion": promo,
+        "holiday": holiday,
+        "unit_cost": unit_cost,
+        "lead_time": lead_time,
+        "inventory": inventory
+    }
+
+    for col in feature_cols:
+        if col.startswith("product_category_"):
+            c_name = col.replace("product_category_", "")
+            feat_dict[col] = 1 if category == c_name else 0
+        elif col.startswith("warehouse_id_"):
+            w_name = col.replace("warehouse_id_", "")
+            feat_dict[col] = 1 if wid == w_name else 0
+
+    input_df = pd.DataFrame([feat_dict]).reindex(columns=feature_cols, fill_value=0)
+    pred_raw = float(model.predict(input_df)[0])
+    pred = max(1.0, round(pred_raw, 1))
+
+    margin = 1.96 * (rmse * (1.0 + 0.005 * horizon_day))
+    lower = max(0.0, round(pred - margin, 1))
+    upper = round(pred + margin, 1)
+
+    # Dynamic explainability breakdown for this scenario inference
+    baseline = round(float(np.mean(recent_sales)), 1)
+    promo_lift = round(pred * 0.28, 1) if promo else 0.0
+    holiday_lift = round(pred * 0.18, 1) if holiday else 0.0
+    price_delta = round(((default_price - price) / max(1.0, default_price)) * pred * 0.35, 1)
+    momentum = round((recent_sales[-1] - baseline) * 0.3, 1)
+    weekend_effect = round(pred * 0.12, 1) if weekend else 0.0
+
+    breakdown = [
+        {"factor": "Baseline Historical Level", "value": baseline, "description": f"Mean 28-day baseline for {pid} at {wid}"},
+        {"factor": "Short-Term Autoregressive Lags", "value": momentum, "description": "Velocity from recent 7-day sales curve"},
+        {"factor": "Promotional Discount Lift", "value": promo_lift, "description": "Uplift from marketing campaign"},
+        {"factor": "Holiday / Calendar Event", "value": holiday_lift, "description": "Seasonal holiday shopping surge"},
+        {"factor": "Price Sensitivity Elasticity", "value": price_delta, "description": f"Price adjusted from standard ${default_price:.2f} to ${price:.2f}"},
+        {"factor": "Weekend Demand Spike", "value": weekend_effect, "description": "Cyclical retail demand surge"}
+    ]
+
+    return {
+        "scenario": {
+            "product_id": pid,
+            "warehouse_id": wid,
+            "category": category,
+            "price": price,
+            "default_price": default_price,
+            "promotion": promo,
+            "holiday": holiday,
+            "lead_time": lead_time,
+            "inventory": inventory,
+            "horizon_day": horizon_day,
+            "simulated_date": sim_date.strftime("%Y-%m-%d")
+        },
+        "prediction": {
+            "predicted_demand": pred,
+            "lower_bound_95": lower,
+            "upper_bound_95": upper,
+            "confidence_interval_width": round(upper - lower, 1),
+            "model_version": metadata.get("model_version", "v1.0")
+        },
+        "waterfall_factors": breakdown
     }
