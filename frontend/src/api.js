@@ -1,4 +1,7 @@
-const API_BASE = '/api';
+const RAW_API_URL = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) 
+  ? import.meta.env.VITE_API_URL.replace(/\/$/, '') 
+  : '';
+const API_BASE = `${RAW_API_URL}/api`;
 
 function getAuthToken() {
   return localStorage.getItem('sc_token') || 'token_1_admin';
@@ -115,7 +118,7 @@ export const api = {
 
   // Database Management
   getDatabaseStatus: () => request('/database/status'),
-  getDatabaseBackupUrl: () => '/api/database/backup',
+  getDatabaseBackupUrl: () => `${API_BASE}/database/backup`,
 
   // Google Firebase & Cloud Firestore
   getFirebaseStatus: () => request('/firebase/status'),

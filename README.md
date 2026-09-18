@@ -73,30 +73,55 @@ An enterprise-grade, decision-support platform designed for academic capstone/ma
 
 ## 🌐 Publishing to Cloud (Free & Production Options)
 
-### Option 1: Deploy with Docker (Recommended)
-Build and run the multi-stage Docker container locally or on any cloud server:
+### Option 1: Streamlit Community Cloud (100% Free 1-Click Deploy)
+Streamlit Cloud offers free hosting for Python data science applications:
+1. Push this repository to your GitHub account.
+2. Sign in to [share.streamlit.io](https://share.streamlit.io) using your GitHub account.
+3. Click **New App**.
+4. Select your repository: `aditimahesh10-commits/supply-chain-optimizer`.
+5. Set **Main file path** to: `streamlit_app.py`.
+6. Click **Deploy!**
+Your live Streamlit dashboard with interactive Plotly forecasts, multi-echelon cascade, and what-if simulation will be live on a public URL in 2 minutes!
+
+To test Streamlit locally:
 ```bash
-docker build -t supply-chain-optimizer .
-docker run -p 8000:8000 supply-chain-optimizer
+streamlit run streamlit_app.py
 ```
 
-Or using Docker Compose:
-```bash
-docker-compose up -d
-```
+---
 
-### Option 2: Render.com (Free 1-Click Deploy)
-1. Push this repository to GitHub.
-2. Go to [Render.com](https://render.com) and click **New Web Service**.
+### Option 2: Deploy React Frontend to Vercel
+Vercel provides a lightning-fast global CDN for the React dashboard:
+1. Go to [Vercel](https://vercel.com) and click **Add New > Project**.
+2. Import your GitHub repository `supply-chain-optimizer`.
+3. Vercel will automatically detect the root `vercel.json` and configure:
+   - **Framework Preset**: Vite
+   - **Build Command**: `cd frontend && npm install && npm run build`
+   - **Output Directory**: `frontend/dist`
+4. Under **Environment Variables**, add:
+   - `VITE_API_URL`: URL of your deployed backend (e.g. `https://supply-chain-optimizer.onrender.com` or left blank for local proxy).
+5. Click **Deploy**.
+
+---
+
+### Option 3: Render.com (All-in-One Full-Stack Container)
+Deploys both the React frontend and the FastAPI + XGBoost backend in a single unified free container:
+1. Push your repository to GitHub.
+2. Go to [Render.com](https://render.com) and click **New > Web Service**.
 3. Connect your GitHub repository.
-4. Select **Docker** environment (or Python using the included `render.yaml`).
-5. Click **Create Web Service**. Your live URL will be active in minutes.
+4. Render automatically detects the included `render.yaml` and `Dockerfile`.
+5. Select the **Free** instance type and click **Create Web Service**.
+6. Both your frontend UI and backend API will be live on a single HTTPS URL!
 
-### Option 3: Railway.app / Koyeb
+---
+
+### Option 4: Railway.app / Koyeb
 1. Connect your GitHub repository to [Railway.app](https://railway.app).
-2. Railway will automatically detect the `Dockerfile` or `Procfile` and deploy the service.
+2. Railway will automatically detect the `Dockerfile` and deploy the service.
 
-### Option 4: Instant Public URL with Cloudflare Tunnel or Ngrok (No Cloud Account Needed)
+---
+
+### Option 5: Instant Public URL with Cloudflare Tunnel (No Cloud Account Needed)
 To share your running local application with a professor or team immediately:
 ```bash
 # Using Cloudflare Tunnel (Free, no login required):
